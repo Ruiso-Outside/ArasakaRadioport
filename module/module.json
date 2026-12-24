@@ -1,12 +1,12 @@
 {
   "id": "musica",
-  "name": "Serenata",
+  "name": "Músicas",
   "version": "0.0.0",
   "description": "Baixe músicas livres (Creative Commons e domínio público) e ouça junto com as suas, com playlists, curtidas e equalizador.",
   "main": "backend.js",
   "ui": "web/index.html",
   "icon": "icons/musica.png",
-  "accent": "#f7b3d2",
+  "accent": "#2a2fff",
   "minHub": "1.4.0",
   "opens": ["audio"],
   "tools": [
@@ -29,7 +29,7 @@
     {
       "name": "download_music",
       "title": "Baixar músicas",
-      "description": "Baixa uma ou mais músicas encontradas por search_music para a pasta de músicas e a biblioteca da Serenata. Opcional: playlist (nome) para colocar as baixadas numa playlist (cria se não existir). Devolve o crédito que deve ser dado ao usar a música.",
+      "description": "Baixa uma ou mais músicas encontradas por search_music para a pasta de músicas e a biblioteca do Músicas. Opcional: playlist (nome) para colocar as baixadas numa playlist (cria se não existir). Devolve o crédito que deve ser dado ao usar a música.",
       "input": {
         "type": "object",
         "properties": {
@@ -62,7 +62,7 @@
     {
       "name": "play_music",
       "title": "Tocar música",
-      "description": "Toca na Serenata: uma playlist (pelo nome), músicas da biblioteca (busca por nome/artista) ou tudo. Sem nada, toca a biblioteca inteira.",
+      "description": "Toca no Músicas: uma playlist (pelo nome), músicas da biblioteca (busca por nome/artista) ou tudo. Sem nada, toca a biblioteca inteira.",
       "input": {
         "type": "object",
         "properties": {

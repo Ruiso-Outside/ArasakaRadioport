@@ -1,4 +1,4 @@
-# Serenata
+# Músicas
 
 > Antes chamado **Piphin Música**. Os arquivos, pastas e dados continuam com o nome antigo.
 
@@ -17,11 +17,11 @@ Baixe músicas livres de graça e ouça junto com as suas, com playlists, curtid
 - **Curtidas** e **playlists**: criar, renomear, arrastar para mudar a ordem, arrastar músicas para a playlist ao lado, importar e exportar `.m3u8`
 - **Player**: fila, aleatório, repetir, volume e **equalizador** de 10 bandas com predefinições. Funciona com as teclas de mídia do teclado e do Windows; a música continua ao fechar a janela do Hub
 - **Créditos**: o texto de atribuição de cada música baixada, com a licença explicada em palavras simples
-- **IA**: com o Oráculo, a IA busca e baixa músicas, cria playlists, toca e controla o player
+- **IA**: com a IA local, a IA busca e baixa músicas, cria playlists, toca e controla o player
 
 ## Mídia do Hub
-Com a Central 1.7.0 ou mais novo, as músicas baixadas entram na **Mídia** do Hub com a licença e o crédito, e a Película usa direto (e lembra o crédito ao exportar).
-No menu ⋮ de uma música: **Usar na Película** (ou no Maestro). E o que vier de outro módulo ("Abrir na Serenata", por exemplo uma música feita no Maestro) entra na biblioteca e toca.
+Com a Central 1.7.0 ou mais novo, as músicas baixadas entram na **Mídia** do Hub com a licença e o crédito, e o Vídeo usa direto (e lembra o crédito ao exportar).
+No menu ⋮ de uma música: **Usar no Vídeo** (ou no Estúdio). E o que vier de outro módulo ("Abrir no Músicas", por exemplo uma música feita no Estúdio) entra na biblioteca e toca.
 
 ## Estrutura
 
