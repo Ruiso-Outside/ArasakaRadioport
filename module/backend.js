@@ -5,6 +5,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { readJson, writeJson } = require("./safe-file");
 
 // Pastas do usuário: no Linux seguem o idioma do sistema (~/Imagens, ~/Músicas...) pelo user-dirs.dirs.
 // Se a pasta em inglês já existe (sistema em inglês ou dados de antes), continua nela.
@@ -30,10 +31,11 @@ const MIME = { mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", ogg: "audi
 
 exports.activate = (ctx) => {
   const LIB = path.join(ctx.dataDir, "biblioteca.json"), COVERS = path.join(ctx.dataDir, "capas"), PREFS = path.join(ctx.dataDir, "prefs.json");
-  const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
   let lib = readJson(LIB, { tracks: [], playlists: [] });
   let saveTimer = 0;
-  const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => { fs.mkdirSync(ctx.dataDir, { recursive: true }); fs.writeFileSync(LIB, JSON.stringify(lib)); }, 300); };
+  const flush = () => { clearTimeout(saveTimer); saveTimer = 0; try { writeJson(LIB, lib); } catch (e) { ctx.log("biblioteca", e); } };
+  const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(flush, 300); };
+  ctx.onStop(() => { if (saveTimer) flush(); });
   const musicDir = () => { const p = readJson(PREFS, {}); return p.folder || path.join(userDir("Music"), "Piphin Música"); };
   const uid = () => crypto.randomBytes(5).toString("hex");
   const changed = () => { save(); ctx.emit("library", publicLib()); syncHub(); };
@@ -75,7 +77,7 @@ exports.activate = (ctx) => {
 
   // ---------------------------------------------------------------- servidor local (a tela toca os arquivos do disco por aqui)
   const token = crypto.randomBytes(16).toString("hex");
-  const files = new Map(); let seq = 0, base = "";
+  const files = new Map(), fileIds = new Map(); let seq = 0, base = "";
   const server = http.createServer((req, res) => {
     const r = /^\/p\/([0-9a-f]+)\/(\d+)/.exec(req.url || "");
     if (r) return r[1] === token && remotes.has(Number(r[2])) ? proxy(remotes.get(Number(r[2])), req, res) : (res.writeHead(404), res.end());
@@ -89,8 +91,8 @@ exports.activate = (ctx) => {
     if (range) { start = range[1] ? Number(range[1]) : Math.max(0, st.size - Number(range[2])); end = range[1] && range[2] ? Math.min(Number(range[2]), st.size - 1) : st.size - 1; code = 206; head["Content-Range"] = `bytes ${start}-${end}/${st.size}`; }
     head["Content-Length"] = Math.max(0, end - start + 1);
     res.writeHead(code, head);
-    if (req.method === "HEAD") return res.end();
-    const s = fs.createReadStream(file, { start, end }); s.pipe(res); res.on("close", () => s.destroy());
+    if (req.method === "HEAD" || start > end) return res.end(); // arquivo vazio
+    const s = fs.createReadStream(file, { start, end }); s.on("error", () => res.destroy()); s.pipe(res); res.on("close", () => s.destroy());
   });
   const ready = new Promise((r) => server.listen(0, "127.0.0.1", () => { base = `http://127.0.0.1:${server.address().port}/m/${token}`; r(); }));
   ctx.onStop(() => server.close());
@@ -122,13 +124,14 @@ exports.activate = (ctx) => {
   };
   const urlOf = (file) => {
     if (!file) return null;
-    let id = [...files.entries()].find(([, f]) => f === file);
-    id = id ? id[0] : ++seq; files.set(id, file);
+    let id = fileIds.get(file); // procurar um por um deixava a tela lenta com milhares de músicas
+    if (!id) { id = ++seq; fileIds.set(file, id); files.set(id, file); }
     return `${base}/${id}/${encodeURIComponent(path.basename(file))}`;
   };
+  const onDisk = (file) => { const ok = fs.existsSync(file); return { src: ok ? urlOf(file) : null, missing: !ok }; };
   // biblioteca para a tela: cada faixa com o endereço local para tocar (e a capa)
   function publicLib() {
-    return { tracks: lib.tracks.map((t) => ({ ...t, src: fs.existsSync(t.path) ? urlOf(t.path) : null, missing: !fs.existsSync(t.path), coverSrc: t.coverFile && fs.existsSync(t.coverFile) ? urlOf(t.coverFile) : t.cover && /^https?:/.test(t.cover) ? t.cover : null })),
+    return { tracks: lib.tracks.map((t) => ({ ...t, ...onDisk(t.path), coverSrc: t.coverFile && fs.existsSync(t.coverFile) ? urlOf(t.coverFile) : t.cover && /^https?:/.test(t.cover) ? t.cover : null })),
       playlists: lib.playlists, folder: musicDir() };
   }
 
@@ -247,11 +250,13 @@ exports.activate = (ctx) => {
     fs.writeFileSync(file, lines.join("\r\n") + "\r\n", "utf8");
     return file;
   });
+  // .m3u antigo usa os acentos do Windows (1252), não UTF-8
+  const readPlaylist = (f) => { const b = fs.readFileSync(f); try { return new TextDecoder("utf-8", { fatal: true }).decode(b); } catch { return new TextDecoder("windows-1252").decode(b); } };
   ctx.handle("playlist-import", async () => {
     const list = await ctx.host.openDialog({ title: "Importar playlist", properties: ["openFile"], filters: [{ name: "Playlist", extensions: ["m3u8", "m3u"] }] });
     if (!list || !list[0]) return null;
     const dir = path.dirname(list[0]);
-    const paths = fs.readFileSync(list[0], "utf8").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#")).map((l) => (path.isAbsolute(l) ? l : path.join(dir, l))).filter((p) => fs.existsSync(p));
+    const paths = readPlaylist(list[0]).split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#")).map((l) => (path.isAbsolute(l) ? l : path.join(dir, l))).filter((p) => fs.existsSync(p));
     addLocal(paths);
     const ids = paths.map((p) => (lib.tracks.find((t) => t.path.toLowerCase() === p.toLowerCase()) || {}).id).filter(Boolean);
     const pl = { id: uid(), name: path.basename(list[0]).replace(/\.m3u8?$/i, ""), trackIds: ids, createdAt: new Date().toISOString() };
@@ -262,22 +267,22 @@ exports.activate = (ctx) => {
   ctx.handle("choose-folder", async () => {
     const list = await ctx.host.openDialog({ title: "Onde salvar as músicas baixadas", properties: ["openDirectory", "createDirectory"], defaultPath: musicDir() });
     if (!list || !list[0]) return null;
-    const p = { ...readJson(PREFS, {}), folder: list[0] }; fs.writeFileSync(PREFS, JSON.stringify(p)); return list[0];
+    const p = { ...readJson(PREFS, {}), folder: list[0] }; writeJson(PREFS, p); return list[0];
   });
-  ctx.handle("prefs", (patch) => { let p = readJson(PREFS, {}); if (patch) { p = { ...p, ...patch }; fs.mkdirSync(ctx.dataDir, { recursive: true }); fs.writeFileSync(PREFS, JSON.stringify(p)); } return p; });
+  ctx.handle("prefs", (patch) => { let p = readJson(PREFS, {}); if (patch) { p = { ...p, ...patch }; writeJson(PREFS, p); } return p; });
   // tocando: fechar a janela do Hub só esconde (a música continua)
   ctx.handle("playing", (on) => ctx.host.keepAlive(!!on, "tocando música").catch(() => {}));
 
   // ---------------------------------------------------------------- ferramentas para a IA (module.json "tools")
   let uiReady = false; const waiters = [], pending = new Map(); let aiSeq = 0;
   ctx.handle("ui-ready", () => { uiReady = true; waiters.splice(0).forEach((f) => f()); if (uiWaiting) { uiWaiting(); uiWaiting = null; } return true; });
-  ctx.handle("ui-unload", () => { uiReady = false; for (const p of pending.values()) p.reject(new Error("A tela do Arasaka Radioport foi fechada")); pending.clear(); return true; });
+  ctx.handle("ui-unload", () => { uiReady = false; for (const p of pending.values()) p.reject(new Error("A tela do Músicas foi fechada")); pending.clear(); return true; });
   ctx.handle("ai-reply", (id, ok, data) => { const p = pending.get(id); if (p) { pending.delete(id); ok ? p.resolve(data) : p.reject(new Error(data)); } return true; });
   async function toUi(name, args) {
-    if (!uiReady) { await ctx.host.focus().catch(() => {}); await new Promise((res, rej) => { const t = setTimeout(() => rej(new Error("A tela do Arasaka Radioport não abriu")), 20000); waiters.push(() => { clearTimeout(t); res(); }); }); }
+    if (!uiReady) { await ctx.host.focus().catch(() => {}); await new Promise((res, rej) => { const t = setTimeout(() => rej(new Error("A tela do Músicas não abriu")), 20000); waiters.push(() => { clearTimeout(t); res(); }); }); }
     const id = ++aiSeq;
     return new Promise((resolve, reject) => {
-      const t = setTimeout(() => { pending.delete(id); reject(new Error("O Arasaka Radioport não respondeu")); }, 60000);
+      const t = setTimeout(() => { pending.delete(id); reject(new Error("O Músicas não respondeu")); }, 60000);
       pending.set(id, { resolve: (v) => { clearTimeout(t); resolve(v); }, reject: (e) => { clearTimeout(t); reject(e); } });
       ctx.emit("ai-call", { id, name, args: args || {} });
     });
@@ -304,7 +309,7 @@ exports.activate = (ctx) => {
       out.push({ track_id: t.id, title: t.title, artist: t.artist, file: t.path, license: t.license, credit: t.attribution });
     }
     if (a.playlist) { let p = lib.playlists.find((x) => x.name.toLowerCase() === String(a.playlist).toLowerCase()); if (!p) { p = { id: uid(), name: String(a.playlist), trackIds: [], createdAt: new Date().toISOString() }; lib.playlists.push(p); } for (const o of out) if (!p.trackIds.includes(o.track_id)) p.trackIds.push(o.track_id); changed(); }
-    ctx.host.notify("Arasaka Radioport", out.length === 1 ? `A IA baixou "${out[0].title}"` : `A IA baixou ${out.length} músicas`).catch(() => {});
+    ctx.host.notify("Músicas", out.length === 1 ? `A IA baixou "${out[0].title}"` : `A IA baixou ${out.length} músicas`).catch(() => {});
     return { downloaded: out, folder: musicDir() };
   });
   ctx.handle("tool:library_info", () => ({ tracks: lib.tracks.length, downloaded: lib.tracks.filter((t) => t.origin === "download").length, own: lib.tracks.filter((t) => t.origin === "local").length,
